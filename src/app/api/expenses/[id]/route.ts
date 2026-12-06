@@ -6,6 +6,7 @@ import { enrichExpensesWithLabels } from "@/lib/summary";
 import {
   deleteExpenseRecord,
   fetchCategoryCatalog,
+  sanitizeDbErrorMessage,
   updateExpenseRecord,
 } from "@/lib/db";
 
@@ -142,7 +143,10 @@ export async function PATCH(request: Request, context: RouteContext) {
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    console.error("[api/expenses/[id] PATCH] Error:", error);
+    console.error(
+      "[api/expenses/[id] PATCH] Error:",
+      sanitizeDbErrorMessage(error)
+    );
     return NextResponse.json(
       { error: "Gagal memperbarui transaksi di database." },
       { status: 500, headers: { "Cache-Control": "no-store" } }
@@ -180,7 +184,10 @@ export async function DELETE(request: Request, context: RouteContext) {
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    console.error("[api/expenses/[id] DELETE] Error:", error);
+    console.error(
+      "[api/expenses/[id] DELETE] Error:",
+      sanitizeDbErrorMessage(error)
+    );
     return NextResponse.json(
       { error: "Gagal menghapus transaksi dari database." },
       { status: 500, headers: { "Cache-Control": "no-store" } }

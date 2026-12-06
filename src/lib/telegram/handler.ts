@@ -19,11 +19,13 @@ import {
   fetchExpensesInRange,
   getTelegramSession,
   releaseTelegramUpdate,
+  sanitizeDbErrorMessage,
   saveTelegramExpenseAndResetSession,
   upsertTelegramSession,
 } from "@/lib/db";
 import {
   answerTelegramCallbackQuery,
+  sanitizeTelegramErrorMessage,
   sendTelegramMessage,
 } from "./client";
 import {
@@ -447,16 +449,25 @@ async function handleAuthorizedUpdate(
     });
 
     if (!duplicate) {
-      await sendTelegramMessage({
-        chatId,
-        text: formatExpenseSavedMessage({
-          categoryName: category.name,
-          subcategoryName: subcategory.name,
-          amount: expense.amount,
-          occurredAt: expense.occurred_at,
-        }),
-        replyMarkup: buildAfterSaveInlineKeyboard(),
-      });
+      try {
+        await sendTelegramMessage({
+          chatId,
+          text: formatExpenseSavedMessage({
+            categoryName: category.name,
+            subcategoryName: subcategory.name,
+            amount: expense.amount,
+            occurredAt: expense.occurred_at,
+          }),
+          replyMarkup: buildAfterSaveInlineKeyboard(),
+        });
+      } catch (notifyErr) {
+        // Transaksi SUDAH tersimpan secara atomik di database; jangan lempar error
+        // agar pengguna tidak menerima pesan menyesatkan "Transaksi belum tersimpan".
+        console.error(
+          "[telegram/handler] Transaksi tersimpan namun gagal mengirim pesan konfirmasi:",
+          sanitizeTelegramErrorMessage(notifyErr)
+        );
+      }
     }
     return;
   }
@@ -528,7 +539,10 @@ export async function handleTelegramUpdate(
   try {
     claimed = await claimTelegramUpdate(update.update_id);
   } catch (dbErr) {
-    console.error("[telegram/handler] Database error while claiming update:", dbErr);
+    console.error(
+      "[telegram/handler] Database error while claiming update:",
+      sanitizeDbErrorMessage(dbErr)
+    );
     if (update.callback_query) {
       await answerTelegramCallbackQuery({
         callbackQueryId: update.callback_query.id,
@@ -536,10 +550,17 @@ export async function handleTelegramUpdate(
         showAlert: true,
       });
     }
-    await sendTelegramMessage({
-      chatId,
-      text: "⚠️ Maaf, database sedang mengalami gangguan. Permintaan belum dapat diproses dan data belum disimpan. Silakan coba lagi beberapa saat.",
-    });
+    try {
+      await sendTelegramMessage({
+        chatId,
+        text: "⚠️ Maaf, database sedang mengalami gangguan. Permintaan belum dapat diproses dan data belum disimpan. Silakan coba lagi beberapa saat.",
+      });
+    } catch (notifyErr) {
+      console.error(
+        "[telegram/handler] Failed sending DB error notice:",
+        sanitizeTelegramErrorMessage(notifyErr)
+      );
+    }
     return { status: "db_error_notified" };
   }
 
@@ -557,7 +578,10 @@ export async function handleTelegramUpdate(
     await completeTelegramUpdate(update.update_id);
     return { status: "ok" };
   } catch (error) {
-    console.error("[telegram/handler] Error handling update:", error);
+    console.error(
+      "[telegram/handler] Error handling update:",
+      sanitizeTelegramErrorMessage(sanitizeDbErrorMessage(error))
+    );
     // Lepas klaim agar jika terjadi error sementara, pengguna bisa mencoba lagi tanpa terkunci
     await releaseTelegramUpdate(update.update_id).catch(() => undefined);
 
@@ -567,7 +591,10 @@ export async function handleTelegramUpdate(
         text: "⚠️ Maaf, terjadi gangguan teknis saat memproses permintaan kamu. Transaksi belum tersimpan. Silakan coba lagi beberapa saat atau ketik /batal untuk mengulang.",
       });
     } catch (notifyErr) {
-      console.error("[telegram/handler] Failed sending error message:", notifyErr);
+      console.error(
+        "[telegram/handler] Failed sending error message:",
+        sanitizeTelegramErrorMessage(notifyErr)
+      );
     }
 
     return { status: "error_notified" };

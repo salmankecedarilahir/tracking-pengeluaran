@@ -6,6 +6,7 @@ import {
   deleteScheduledJobRun,
   hasScheduledJobRun,
   recordScheduledJobRun,
+  sanitizeDbErrorMessage,
 } from "@/lib/db";
 import { sendTelegramMessage } from "@/lib/telegram/client";
 import {
@@ -30,6 +31,8 @@ async function handleMorningCron(request: Request) {
   const jobKey = `morning:${todayWib}`;
 
   try {
+    const { allowedUserId } = getTelegramEnv();
+
     if (!force && (await hasScheduledJobRun(jobKey))) {
       return NextResponse.json(
         { ok: true, skipped: true, reason: "already_sent_today", dateWib: todayWib },
@@ -51,7 +54,6 @@ async function handleMorningCron(request: Request) {
       }
     }
 
-    const { allowedUserId } = getTelegramEnv();
     try {
       await sendTelegramMessage({
         chatId: allowedUserId,
@@ -70,7 +72,7 @@ async function handleMorningCron(request: Request) {
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    console.error("[api/cron/morning] Error:", error);
+    console.error("[api/cron/morning] Error:", sanitizeDbErrorMessage(error));
     return NextResponse.json(
       { ok: false, error: "Gagal mengirim pesan pagi terjadwal." },
       { status: 500, headers: { "Cache-Control": "no-store" } }

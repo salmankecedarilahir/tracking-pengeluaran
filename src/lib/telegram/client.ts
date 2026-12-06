@@ -10,6 +10,12 @@ interface TelegramApiResponse<T> {
   error_code?: number;
 }
 
+export function sanitizeTelegramErrorMessage(error: unknown): string {
+  const raw =
+    error instanceof Error ? error.message : "Kesalahan Telegram API tidak diketahui";
+  return raw.replace(/\/bot[^/\s]+/gi, "/bot[REDACTED_TOKEN]");
+}
+
 async function callTelegramApi<T = unknown>(
   method: string,
   payload: Record<string, unknown>
@@ -21,12 +27,19 @@ async function callTelegramApi<T = unknown>(
   const timeout = setTimeout(() => controller.abort(), 10_000);
 
   try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+    } catch (networkErr) {
+      throw new Error(
+        `Telegram API ${method} gagal terhubung: ${sanitizeTelegramErrorMessage(networkErr)}`
+      );
+    }
 
     const data = (await response.json().catch(() => null)) as
       | TelegramApiResponse<T>

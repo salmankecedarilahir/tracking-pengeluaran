@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthenticatedRequest } from "@/lib/auth";
 import { getDashboardData } from "@/lib/dashboard-service";
+import { sanitizeDbErrorMessage } from "@/lib/db";
 import { parseMonthKey } from "@/lib/datetime";
 
 export async function GET(request: Request) {
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
-    console.error("[api/dashboard] Error:", error);
+    console.error("[api/dashboard] Error:", sanitizeDbErrorMessage(error));
     return NextResponse.json(
       {
         error:

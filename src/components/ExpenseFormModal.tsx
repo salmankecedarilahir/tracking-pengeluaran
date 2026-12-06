@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import type {
   CategoryWithSubcategories,
@@ -32,6 +33,7 @@ export function ExpenseFormModal({
   onClose,
   onSaved,
 }: ExpenseFormModalProps) {
+  const router = useRouter();
   const defaultCategory = catalog[0];
   const defaultSubcategory = defaultCategory?.subcategories[0];
   const isEditing = mode === "edit" && Boolean(initialExpense);
@@ -119,6 +121,11 @@ export function ExpenseFormModal({
           time_wib: timeWib,
         }),
       });
+
+      if (res.status === 401) {
+        router.replace("/login");
+        return;
+      }
 
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
@@ -208,13 +215,17 @@ export function ExpenseFormModal({
 
           {/* 2. Subkategori */}
           <div>
-            <label
-              htmlFor="expense-subcategory"
+            <span
+              id="expense-subcategory-label"
               className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600"
             >
               Subkategori ({activeCategory?.name})
-            </label>
-            <div className="grid grid-cols-1 gap-2">
+            </span>
+            <div
+              role="radiogroup"
+              aria-labelledby="expense-subcategory-label"
+              className="grid grid-cols-1 gap-2"
+            >
               {subcategories.map((sub) => {
                 const active = sub.id === subcategoryId;
                 return (

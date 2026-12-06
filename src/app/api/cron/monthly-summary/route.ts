@@ -10,6 +10,7 @@ import {
   deleteScheduledJobRun,
   hasScheduledJobRun,
   recordScheduledJobRun,
+  sanitizeDbErrorMessage,
 } from "@/lib/db";
 import { sendMonthlySummaryToChat } from "@/lib/telegram/handler";
 
@@ -51,6 +52,8 @@ async function handleMonthlySummaryCron(request: Request) {
   }
 
   try {
+    const { allowedUserId } = getTelegramEnv();
+
     if (!force && (await hasScheduledJobRun(jobKey))) {
       return NextResponse.json(
         { ok: true, skipped: true, reason: "already_sent_this_month", monthKey },
@@ -73,7 +76,6 @@ async function handleMonthlySummaryCron(request: Request) {
       }
     }
 
-    const { allowedUserId } = getTelegramEnv();
     try {
       await sendMonthlySummaryToChat(allowedUserId, monthKey, true);
     } catch (err) {
@@ -88,7 +90,10 @@ async function handleMonthlySummaryCron(request: Request) {
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    console.error("[api/cron/monthly-summary] Error:", error);
+    console.error(
+      "[api/cron/monthly-summary] Error:",
+      sanitizeDbErrorMessage(error)
+    );
     return NextResponse.json(
       { ok: false, error: "Gagal mengirim rangkuman bulanan terjadwal." },
       { status: 500, headers: { "Cache-Control": "no-store" } }

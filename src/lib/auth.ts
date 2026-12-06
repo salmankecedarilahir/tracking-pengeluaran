@@ -156,7 +156,12 @@ export function getCookieFromRequest(
     if (eqIndex === -1) continue;
     const key = part.slice(0, eqIndex).trim();
     if (key === name) {
-      return decodeURIComponent(part.slice(eqIndex + 1).trim());
+      const rawValue = part.slice(eqIndex + 1).trim();
+      try {
+        return decodeURIComponent(rawValue);
+      } catch {
+        return undefined;
+      }
     }
   }
   return undefined;

@@ -14,6 +14,7 @@ import {
   createExpenseRecord,
   fetchCategoryCatalog,
   fetchExpensesInRange,
+  sanitizeDbErrorMessage,
 } from "@/lib/db";
 
 const MAX_NOTE_LENGTH = 200;
@@ -63,7 +64,7 @@ export async function GET(request: Request) {
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    console.error("[api/expenses GET] Error:", error);
+    console.error("[api/expenses GET] Error:", sanitizeDbErrorMessage(error));
     return NextResponse.json(
       { error: "Gagal mengambil daftar pengeluaran." },
       { status: 500, headers: { "Cache-Control": "no-store" } }
@@ -182,7 +183,7 @@ export async function POST(request: Request) {
       { status: 201, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    console.error("[api/expenses POST] Error:", error);
+    console.error("[api/expenses POST] Error:", sanitizeDbErrorMessage(error));
     return NextResponse.json(
       { error: "Gagal menyimpan pengeluaran ke database." },
       { status: 500, headers: { "Cache-Control": "no-store" } }

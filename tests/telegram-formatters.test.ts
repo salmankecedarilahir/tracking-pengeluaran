@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_CATEGORY_CATALOG } from "@/lib/categories";
 import { generateMonthlyRecommendations } from "@/lib/recommendations";
 import { buildExpenseSummary } from "@/lib/summary";
+import { sanitizeTelegramErrorMessage } from "@/lib/telegram/client";
 import {
   formatDailySummaryMessage,
   formatExpenseSavedMessage,
@@ -134,5 +135,14 @@ describe("Telegram message formatters", () => {
     expect(monthlyMsg).toContain("Desember 2026");
     expect(monthlyMsg).toContain("💡 Rekomendasi:");
     expect(monthlyMsg).toContain("/bulan 2026-12");
+  });
+
+  it("menyensor bot token Telegram pada pesan error jaringan", () => {
+    const err = new Error(
+      "request to https://api.telegram.org/bot123456789:ABCDEF_secret_token/sendMessage failed"
+    );
+    const clean = sanitizeTelegramErrorMessage(err);
+    expect(clean).toContain("/bot[REDACTED_TOKEN]/sendMessage");
+    expect(clean).not.toContain("ABCDEF_secret_token");
   });
 });

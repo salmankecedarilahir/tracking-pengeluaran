@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Bot,
@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { DashboardPayload, ExpenseWithLabels } from "@/types/expense";
 import { formatPercentage, formatRupiah } from "@/lib/currency";
-import { getWibMonthKey, shiftMonthKey } from "@/lib/datetime";
+import { shiftMonthKey } from "@/lib/datetime";
 import { CategoryBreakdownCard } from "./CategoryBreakdownCard";
 import { DailySpendingChart } from "./DailySpendingChart";
 import { ExpenseFormModal } from "./ExpenseFormModal";
@@ -45,7 +45,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
     useState<ExpenseWithLabels | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
 
-  const currentMonthKeyWib = getWibMonthKey();
+  const requestSeqRef = useRef(0);
+  const currentMonthKeyWib = data.todayDateWib.slice(0, 7);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -56,6 +57,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
   const loadMonth = useCallback(
     async (monthKey: string) => {
+      const requestId = ++requestSeqRef.current;
       setLoadingMonth(true);
       setErrorBanner(null);
       try {
@@ -63,6 +65,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           `/api/dashboard?month=${encodeURIComponent(monthKey)}`,
           { cache: "no-store" }
         );
+
+        if (requestId !== requestSeqRef.current) return;
 
         if (res.status === 401) {
           router.replace("/login");
@@ -72,6 +76,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         const payload = (await res.json().catch(() => null)) as
           | (DashboardPayload & { error?: string })
           | null;
+
+        if (requestId !== requestSeqRef.current) return;
 
         if (!res.ok || !payload) {
           setErrorBanner(
@@ -83,11 +89,14 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         setData(payload);
         setSelectedDate(null);
       } catch {
+        if (requestId !== requestSeqRef.current) return;
         setErrorBanner(
           "Tidak dapat terhubung ke server. Periksa koneksi internet Anda."
         );
       } finally {
-        setLoadingMonth(false);
+        if (requestId === requestSeqRef.current) {
+          setLoadingMonth(false);
+        }
       }
     },
     [router]
@@ -118,23 +127,29 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
   async function handleDelete(expense: ExpenseWithLabels) {
     setErrorBanner(null);
-    const res = await fetch(`/api/expenses/${expense.id}`, {
-      method: "DELETE",
-    });
+    try {
+      const res = await fetch(`/api/expenses/${expense.id}`, {
+        method: "DELETE",
+      });
 
-    if (res.status === 401) {
-      router.replace("/login");
-      return;
+      if (res.status === 401) {
+        router.replace("/login");
+        return;
+      }
+
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        setErrorBanner(body.error ?? "Gagal menghapus transaksi.");
+        return;
+      }
+
+      await loadMonth(data.monthKey);
+      showToast("Transaksi berhasil dihapus.");
+    } catch {
+      setErrorBanner(
+        "Tidak dapat terhubung ke server saat menghapus transaksi. Silakan coba lagi."
+      );
     }
-
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      setErrorBanner(body.error ?? "Gagal menghapus transaksi.");
-      return;
-    }
-
-    await loadMonth(data.monthKey);
-    showToast("Transaksi berhasil dihapus.");
   }
 
   const prevMonthKey = shiftMonthKey(data.monthKey, -1);

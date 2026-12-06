@@ -10,6 +10,7 @@ import {
   deleteScheduledJobRun,
   hasScheduledJobRun,
   recordScheduledJobRun,
+  sanitizeDbErrorMessage,
 } from "@/lib/db";
 import {
   sendDailySummaryToChat,
@@ -123,7 +124,10 @@ async function handleDailySummaryCron(request: Request) {
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    console.error("[api/cron/daily-summary] Error:", error);
+    console.error(
+      "[api/cron/daily-summary] Error:",
+      sanitizeDbErrorMessage(error)
+    );
     return NextResponse.json(
       { ok: false, error: "Gagal mengirim rangkuman harian/bulanan terjadwal." },
       { status: 500, headers: { "Cache-Control": "no-store" } }

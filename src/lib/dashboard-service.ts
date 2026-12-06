@@ -38,9 +38,9 @@ export async function getDashboardData(
   const prevMonthBounds = getWibMonthBounds(prevMonthKey);
   const todayBounds = getWibDayBounds(todayDateWib);
 
-  const [catalog, monthExpenses, prevMonthExpenses, todayExpenses] =
+  const [fullCatalog, monthExpenses, prevMonthExpenses, todayExpenses] =
     await Promise.all([
-      fetchCategoryCatalog(false),
+      fetchCategoryCatalog(true),
       fetchExpensesInRange(monthBounds.startIso, monthBounds.endExclusiveIso),
       fetchExpensesInRange(
         prevMonthBounds.startIso,
@@ -49,9 +49,38 @@ export async function getDashboardData(
       fetchExpensesInRange(todayBounds.startIso, todayBounds.endExclusiveIso),
     ]);
 
-  const monthlySummary = buildExpenseSummary(monthExpenses, catalog);
-  const prevMonthSummary = buildExpenseSummary(prevMonthExpenses, catalog);
-  const todaySummary = buildExpenseSummary(todayExpenses, catalog);
+  // Katalog aktif khusus dropdown input/edit
+  const activeCatalog = fullCatalog
+    .filter((cat) => cat.is_active)
+    .map((cat) => ({
+      ...cat,
+      subcategories: cat.subcategories.filter((sub) => sub.is_active),
+    }));
+
+  const rawMonthlySummary = buildExpenseSummary(monthExpenses, fullCatalog);
+  const activeCategoryIds = new Set(activeCatalog.map((c) => c.id));
+  const activeSubcategoryIds = new Set(
+    activeCatalog.flatMap((c) => c.subcategories.map((s) => s.id))
+  );
+
+  // Pertahankan subkategori non-aktif di rangkuman HANYA jika memiliki transaksi historis bulan ini
+  const monthlySummary = {
+    ...rawMonthlySummary,
+    categories: rawMonthlySummary.categories
+      .filter(
+        (cat) => activeCategoryIds.has(cat.categoryId) || cat.totalAmount > 0
+      )
+      .map((cat) => ({
+        ...cat,
+        subcategories: cat.subcategories.filter(
+          (sub) =>
+            activeSubcategoryIds.has(sub.subcategoryId) || sub.totalAmount > 0
+        ),
+      })),
+  };
+
+  const prevMonthSummary = buildExpenseSummary(prevMonthExpenses, fullCatalog);
+  const todaySummary = buildExpenseSummary(todayExpenses, fullCatalog);
   const dailySeries = buildDailySeries(monthExpenses, monthKey);
 
   const activeDaysCount = dailySeries.filter((d) => d.transactionCount > 0).length;
@@ -77,7 +106,7 @@ export async function getDashboardData(
       ? Math.round(monthlySummary.totalAmount / elapsedDaysInMonth)
       : 0;
 
-  const enrichedExpenses = enrichExpensesWithLabels(monthExpenses, catalog);
+  const enrichedExpenses = enrichExpensesWithLabels(monthExpenses, fullCatalog);
 
   return {
     monthKey,
@@ -87,7 +116,7 @@ export async function getDashboardData(
     daysInMonth: monthBounds.daysInMonth,
     elapsedDaysInMonth,
     dailyAverage,
-    categoriesCatalog: catalog,
+    categoriesCatalog: activeCatalog,
     todaySummary,
     monthlySummary,
     dailySeries,

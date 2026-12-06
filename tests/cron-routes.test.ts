@@ -15,6 +15,8 @@ vi.mock("@/lib/db", () => ({
   deleteScheduledJobRun: vi.fn(async (jobKey: string) => {
     recordedJobs.delete(jobKey);
   }),
+  sanitizeDbErrorMessage: (err: unknown) =>
+    err instanceof Error ? err.message : String(err),
 }));
 
 vi.mock("@/lib/telegram/client", () => ({
@@ -27,8 +29,9 @@ vi.mock("@/lib/telegram/handler", () => ({
     mockSendMonthlySummary(...args),
 }));
 
-import { POST as morningPost } from "@/app/api/cron/morning/route";
+import { GET as morningGet, POST as morningPost } from "@/app/api/cron/morning/route";
 import { POST as dailySummaryPost } from "@/app/api/cron/daily-summary/route";
+import { POST as monthlySummaryPost } from "@/app/api/cron/monthly-summary/route";
 
 describe("Cron routes idempotency & security", () => {
   const originalCronSecret = process.env.CRON_SECRET;
@@ -134,5 +137,107 @@ describe("Cron routes idempotency & security", () => {
     expect(secondBody.monthly.skipped).toBe(true);
     expect(mockSendDailySummary).toHaveBeenCalledTimes(1);
     expect(mockSendMonthlySummary).toHaveBeenCalledTimes(1);
+
+    // Panggilan ke endpoint mandiri /api/cron/monthly-summary pada bulan yang sama juga harus di-skip
+    const standaloneRes = await monthlySummaryPost(
+      new Request("http://localhost:3000/api/cron/monthly-summary", {
+        method: "POST",
+        headers: { "x-cron-secret": "cron-secret-test-value-123456" },
+      })
+    );
+    const standaloneBody = (await standaloneRes.json()) as {
+      skipped?: boolean;
+      reason?: string;
+    };
+    expect(standaloneRes.status).toBe(200);
+    expect(standaloneBody.skipped).toBe(true);
+    expect(standaloneBody.reason).toBe("already_sent_this_month");
+    expect(mockSendMonthlySummary).toHaveBeenCalledTimes(1);
+  });
+
+  it("hanya mengirim rangkuman harian (tanpa bulanan) pada 28 Feb di tahun kabisat 2028 dan mengirim keduanya pada 28 Feb tahun biasa 2026 serta 30 April", async () => {
+    vi.useFakeTimers();
+
+    // 28 Feb 2028 (tahun kabisat -> BUKAN hari terakhir!)
+    vi.setSystemTime(new Date("2028-02-28T16:59:00.000Z"));
+    const feb28Leap = await dailySummaryPost(
+      new Request("http://localhost:3000/api/cron/daily-summary", {
+        method: "POST",
+        headers: { "x-cron-secret": "cron-secret-test-value-123456" },
+      })
+    );
+    const bodyLeap = (await feb28Leap.json()) as {
+      isLastDayOfMonth: boolean;
+      daily: { sent: boolean };
+      monthly: { sent: boolean };
+    };
+    expect(bodyLeap.isLastDayOfMonth).toBe(false);
+    expect(bodyLeap.daily.sent).toBe(true);
+    expect(bodyLeap.monthly.sent).toBe(false);
+
+    // 28 Feb 2026 (tahun biasa -> hari terakhir!)
+    vi.setSystemTime(new Date("2026-02-28T16:59:00.000Z"));
+    const feb28Regular = await dailySummaryPost(
+      new Request("http://localhost:3000/api/cron/daily-summary", {
+        method: "POST",
+        headers: { "x-cron-secret": "cron-secret-test-value-123456" },
+      })
+    );
+    const bodyRegular = (await feb28Regular.json()) as {
+      isLastDayOfMonth: boolean;
+      monthly: { sent: boolean };
+    };
+    expect(bodyRegular.isLastDayOfMonth).toBe(true);
+    expect(bodyRegular.monthly.sent).toBe(true);
+
+    // 30 April 2026 (bulan 30 hari -> hari terakhir!)
+    vi.setSystemTime(new Date("2026-04-30T16:59:00.000Z"));
+    const apr30 = await dailySummaryPost(
+      new Request("http://localhost:3000/api/cron/daily-summary", {
+        method: "POST",
+        headers: { "x-cron-secret": "cron-secret-test-value-123456" },
+      })
+    );
+    const bodyApr30 = (await apr30.json()) as {
+      isLastDayOfMonth: boolean;
+      monthly: { sent: boolean };
+    };
+    expect(bodyApr30.isLastDayOfMonth).toBe(true);
+    expect(bodyApr30.monthly.sent).toBe(true);
+  });
+
+  it("tidak mengunci scheduled_job_runs bila env Telegram bermasalah atau pengiriman gagal (mendukung retry)", async () => {
+    delete process.env.TELEGRAM_ALLOWED_USER_ID;
+
+    const failedEnvRes = await morningGet(
+      new Request("http://localhost:3000/api/cron/morning", {
+        method: "GET",
+        headers: { "x-cron-secret": "cron-secret-test-value-123456" },
+      })
+    );
+    expect(failedEnvRes.status).toBe(500);
+    expect(recordedJobs.size).toBe(0);
+
+    // Setelah env diperbaiki, jika kirim Telegram sempat gagal lalu dicoba lagi -> tetap bisa terkirim
+    process.env.TELEGRAM_ALLOWED_USER_ID = "999001";
+    mockSendTelegramMessage.mockRejectedValueOnce(new Error("Temporary network error"));
+    const failedSendRes = await morningPost(
+      new Request("http://localhost:3000/api/cron/morning", {
+        method: "POST",
+        headers: { "x-cron-secret": "cron-secret-test-value-123456" },
+      })
+    );
+    expect(failedSendRes.status).toBe(500);
+    expect(recordedJobs.size).toBe(0);
+
+    const retryRes = await morningPost(
+      new Request("http://localhost:3000/api/cron/morning", {
+        method: "POST",
+        headers: { "x-cron-secret": "cron-secret-test-value-123456" },
+      })
+    );
+    const retryBody = (await retryRes.json()) as { sent?: boolean };
+    expect(retryRes.status).toBe(200);
+    expect(retryBody.sent).toBe(true);
   });
 });

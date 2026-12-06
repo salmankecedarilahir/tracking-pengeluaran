@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthorizedTelegramWebhook } from "@/lib/auth";
+import { sanitizeDbErrorMessage } from "@/lib/db";
+import { sanitizeTelegramErrorMessage } from "@/lib/telegram/client";
 import { handleTelegramUpdate } from "@/lib/telegram/handler";
 import type { TelegramUpdate } from "@/lib/telegram/types";
 
@@ -36,7 +38,10 @@ export async function POST(request: Request) {
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    console.error("[api/telegram/webhook] Unhandled error:", error);
+    console.error(
+      "[api/telegram/webhook] Unhandled error:",
+      sanitizeTelegramErrorMessage(sanitizeDbErrorMessage(error))
+    );
     return NextResponse.json(
       { ok: false, error: "Internal server error" },
       { status: 500, headers: { "Cache-Control": "no-store" } }

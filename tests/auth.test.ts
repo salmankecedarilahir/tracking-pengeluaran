@@ -57,5 +57,13 @@ describe("auth & session token security", () => {
       },
     });
     expect(getCookieFromRequest(req, SESSION_COOKIE_NAME)).toBe("abc.def");
+
+    // Cookie dengan percent-encoding rusak tidak boleh melempar URIError
+    const badCookieReq = new Request("http://localhost:3000/api/dashboard", {
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=%E0%A4%A`,
+      },
+    });
+    expect(getCookieFromRequest(badCookieReq, SESSION_COOKIE_NAME)).toBeUndefined();
   });
 });
