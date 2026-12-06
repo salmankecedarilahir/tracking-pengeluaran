@@ -14,7 +14,7 @@
     "telegram:setup": "node scripts/setup-telegram-webhook.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.100.0",
+    "@neondatabase/serverless": "^1.2.2",
     "lucide-react": "^1.0.0",
     "next": "^16.5.0",
     "react": "^19.0.0",

@@ -10,7 +10,7 @@ import {
   deleteScheduledJobRun,
   hasScheduledJobRun,
   recordScheduledJobRun,
-} from "@/lib/supabase";
+} from "@/lib/db";
 import { sendMonthlySummaryToChat } from "@/lib/telegram/handler";
 
 export const dynamic = "force-dynamic";

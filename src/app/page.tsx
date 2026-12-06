@@ -48,11 +48,11 @@ export default async function HomePage() {
           <p className="font-semibold text-slate-800">Langkah cepat:</p>
           <ol className="mt-1.5 list-decimal space-y-1 pl-4">
             <li>
-              Pastikan <code>SUPABASE_URL</code> dan{" "}
-              <code>SUPABASE_SERVICE_ROLE_KEY</code> sudah terisi benar.
+              Pastikan environment variable <code>DATABASE_URL</code> (Neon
+              PostgreSQL) sudah terisi dengan benar.
             </li>
             <li>
-              Jalankan file <code>supabase/schema.sql</code> di Supabase SQL
+              Jalankan file <code>db/schema.sql</code> di Neon Console SQL
               Editor untuk membuat tabel dan kategori awal.
             </li>
             <li>Muat ulang halaman ini setelah selesai.</li>

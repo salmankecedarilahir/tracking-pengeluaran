@@ -31,7 +31,7 @@ export async function GET(request: Request) {
     return NextResponse.json(
       {
         error:
-          "Gagal memuat data dashboard. Pastikan koneksi Supabase dan skema tabel sudah terpasang.",
+          "Gagal memuat data dashboard. Pastikan koneksi Neon PostgreSQL (DATABASE_URL) dan skema tabel sudah terpasang.",
       },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );

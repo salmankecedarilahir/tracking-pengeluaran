@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAuthenticatedRequest } from "@/lib/auth";
-import { fetchCategoryCatalog } from "@/lib/supabase";
+import { fetchCategoryCatalog } from "@/lib/db";
 
 export async function GET(request: Request) {
   if (!(await isAuthenticatedRequest(request))) {

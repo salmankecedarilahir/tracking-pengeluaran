@@ -16,11 +16,11 @@ import {
   buildExpenseSummary,
   enrichExpensesWithLabels,
 } from "./summary";
-import { fetchCategoryCatalog, fetchExpensesInRange } from "./supabase";
+import { fetchCategoryCatalog, fetchExpensesInRange } from "./db";
 
 /**
  * Memuat seluruh data terintegrasi untuk dashboard website pada bulan tertentu (WIB).
- * Menggunakan sumber database Supabase yang sama persis dengan Telegram bot.
+ * Menggunakan sumber database Neon PostgreSQL yang sama persis dengan Telegram bot.
  */
 export async function getDashboardData(
   requestedMonthKey?: string,

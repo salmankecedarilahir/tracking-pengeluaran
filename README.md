@@ -1,6 +1,6 @@
 # Catatan Pengeluaran Pribadi (Web Dashboard + Telegram Bot)
 
-Aplikasi tracking pengeluaran pribadi untuk **satu pengguna** yang ringan, responsif di HP maupun laptop, menggunakan layanan gratis, dan menyinkronkan **Website Dashboard (Vercel)** dengan **Telegram Bot** menggunakan **satu database Supabase yang sama**.
+Aplikasi tracking pengeluaran pribadi untuk **satu pengguna** yang ringan, responsif di HP maupun laptop, menggunakan layanan gratis, dan menyinkronkan **Website Dashboard (Vercel)** dengan **Telegram Bot** menggunakan **satu database Neon PostgreSQL yang sama**.
 
 - Catat pengeluaran lewat **Telegram Bot** → langsung muncul di **Website Dashboard**.
 - Tambah, ubah, atau hapus transaksi di **Website Dashboard** → seluruh total, grafik, dan rangkuman **Telegram** berikutnya langsung mengikuti data terbaru.
@@ -25,8 +25,8 @@ Aplikasi tracking pengeluaran pribadi untuk **satu pengguna** yang ringan, respo
   - Ketik `/input`, `input`, atau tekan tombol **➕ Input Pengeluaran**.
   - Pilih kategori utama → pilih subkategori → masukkan nominal (`25000` atau `25.000`).
   - Validasi ketat: menolak nominal `0`, negatif, desimal, atau format ambigu (seperti `25.5` atau `25,000`).
-  - Status percakapan disimpan di tabel `telegram_sessions` di Supabase (bukan memori server) sehingga tetap berjalan mulus di lingkungan serverless Vercel.
-- **Idempoten & Andal**: Menangani webhook/callback duplikat lewat tabel `telegram_processed_updates` dan kolom unik `expenses.telegram_update_id`, serta tidak pernah mengirim konfirmasi sukses jika database bermasalah.
+  - Status percakapan disimpan di tabel `telegram_sessions` pada Neon PostgreSQL (bukan memori server) sehingga tetap berjalan mulus di lingkungan serverless Vercel.
+- **Atomik, Idempoten & Andal**: Penyimpanan transaksi Telegram + reset sesi + penandaan selesai dijalankan dalam satu transaksi database atomik (`sql.transaction`). Webhook/callback duplikat dicegah lewat `telegram_processed_updates` dan kolom unik `expenses.telegram_update_id`, serta bot tidak pernah mengirim konfirmasi sukses jika database bermasalah.
 - **Perintah Lengkap**:
   - `/start` — Sambutan dan menu tombol cepat
   - `/input` atau `input` — Mencatat pengeluaran baru
@@ -44,12 +44,13 @@ Aplikasi tracking pengeluaran pribadi untuk **satu pengguna** yang ringan, respo
 - **Tanggal Terakhir Setiap Bulan — Rangkuman Bulanan Otomatis**:
   - Endpoint `23.59 WIB` otomatis mendeteksi tanggal terakhir setiap bulan berdasarkan kalender Gregorian yang benar (Januari 31, April 30, Februari 28 pada tahun biasa & 29 pada tahun kabisat — termasuk aturan abad kelipatan 100 & 400).
   - Mengirim rangkuman bulanan tepat setelah rangkuman harian: total bulan, total & persentase per kategori, rincian per subkategori, sorotan kategori & subkategori terbesar, serta rekomendasi berbasis data (perbandingan bulan lalu hanya ditampilkan jika data bulan lalu benar-benar tersedia).
+  - Dilindungi tabel `scheduled_job_runs` agar scheduler yang memicu ulang tidak mengirim pesan dobel.
 
 ---
 
 ## Struktur Kategori & Subkategori
 
-Disimpan di tabel `categories` dan `subcategories` pada Supabase dan dibaca bersama oleh Website & Telegram Bot:
+Disimpan di tabel `categories` dan `subcategories` pada Neon PostgreSQL dan dibaca bersama oleh Website & Telegram Bot:
 
 - **🟢 Primer**
   - Makanan
@@ -68,16 +69,30 @@ Disimpan di tabel `categories` dan `subcategories` pada Supabase dan dibaca bers
 
 ---
 
-## Arsitektur & Pilihan Teknis
+## Arsitektur & Model Keamanan (Neon PostgreSQL)
 
 | Komponen | Pilihan | Alasan |
 | --- | --- | --- |
 | Framework & API | **Next.js (App Router) + TypeScript** | Satu repositori & satu deployment gratis di Vercel untuk dashboard web, REST API, Telegram webhook, dan endpoint cron. |
-| Styling | **Tailwind CSS v4** | Ringan, konsisten, dan cepat dibuat responsif untuk HP maupun laptop. |
-| Grafik | **Komponen SVG/HTML interaktif bawaan** | Tanpa dependency library grafik besar (lebih ringan, bebas warning React 19/SSR, serta tampilan & format `Rp` 100% sesuai kebutuhan). |
-| Database | **Supabase (PostgreSQL)** | Tier gratis sangat mencukupi untuk pemakaian pribadi. Seluruh akses database dilakukan **hanya dari sisi server** menggunakan `service_role` key, sedangkan **Row Level Security (RLS)** diaktifkan tanpa policy publik sehingga publik tidak bisa mengakses tabel secara langsung. |
-| Autentikasi Web | **Password + Cookie `HttpOnly` (HMAC-SHA256)** | Untuk 1 pengguna pribadi, jauh lebih sederhana dirawat oleh pemula dibanding setup OAuth/email provider, tetap aman dengan verifikasi constant-time, cookie bertanda tangan, dan pembatasan percobaan gagal. |
-| Scheduler | **cron-job.org (gratis)** | Vercel tidak menjalankan proses background terus-menerus dan cron bawaan tier Hobby terbatas. `cron-job.org` gratis, mendukung zona waktu `Asia/Jakarta`, serta mendukung custom header `X-Cron-Secret`. |
+| Styling | **Tailwind CSS v4** | Ringan, konsisten, dan responsif untuk HP maupun laptop. |
+| Grafik | **Komponen SVG/HTML interaktif bawaan** | Tanpa dependency library grafik berat, bebas warning React 19/SSR, serta format `Rp` 100% sesuai kebutuhan. |
+| Database | **Neon PostgreSQL (`@neondatabase/serverless`)** | PostgreSQL serverless dengan tier gratis yang ramah pemula dan dirancang khusus untuk Vercel Serverless Functions (koneksi HTTP + transaksi atomik + query berparameter). |
+| Autentikasi Web | **Password + Cookie `HttpOnly` (HMAC-SHA256)** | Untuk 1 pengguna pribadi, sangat sederhana dirawat oleh pemula tanpa perlu layanan auth tambahan, tetap aman dengan verifikasi constant-time dan pembatasan percobaan gagal. |
+| Scheduler | **cron-job.org (gratis)** | Mendukung zona waktu `Asia/Jakarta` dan custom header `X-Cron-Secret` tanpa perlu background worker di Vercel. |
+
+### Bagaimana Keamanan Akses Bekerja di Neon PostgreSQL?
+
+Berbeda dengan Supabase yang membuka PostgREST API publik (sehingga memerlukan RLS dan role `anon`/`service_role`), **Neon PostgreSQL tidak membuka REST API publik ke browser**. Seluruh akses database dilakukan **eksklusif dari sisi server Next.js** melalui `DATABASE_URL` (`src/lib/db.ts`), sehingga:
+
+1. **Kredensial tidak pernah menyentuh browser**: `DATABASE_URL` hanya dibaca di server, tidak dikirim ke klien, tidak dikembalikan lewat respons API, dan otomatis disensor bila muncul di pesan error.
+2. **Keamanan ditegakkan di lapisan server (Defense in Depth)**:
+   - Seluruh halaman dashboard dilindungi `src/proxy.ts` + cookie sesi `HttpOnly` bertanda tangan HMAC-SHA256 (`SameSite=Lax`, `Secure` di production).
+   - Seluruh endpoint data (`/api/dashboard`, `/api/expenses`, `/api/categories`) memeriksa sesi valid dan mengembalikan `401 Unauthorized` jika belum login.
+   - Endpoint webhook Telegram (`/api/telegram/webhook`) memverifikasi header `X-Telegram-Bot-Api-Secret-Token` dan menolak semua pengguna selain `TELEGRAM_ALLOWED_USER_ID`.
+   - Endpoint cron (`/api/cron/*`) memverifikasi header `X-Cron-Secret` atau `Authorization: Bearer <CRON_SECRET>`.
+3. **Anti SQL Injection**: Seluruh query memakai tagged template berparameter (`@neondatabase/serverless`).
+
+> ⚠️ **PERINGATAN KERAS KEAMANAN**: `DATABASE_URL` (connection string Neon), `TELEGRAM_BOT_TOKEN`, `SESSION_SECRET`, `TELEGRAM_WEBHOOK_SECRET`, `DASHBOARD_PASSWORD`, dan `CRON_SECRET` adalah **data rahasia**. **Jangan pernah menempelkannya di chat, screenshot, catatan publik, atau meng-commit file `.env.local` ke GitHub.**
 
 ---
 
@@ -85,105 +100,115 @@ Disimpan di tabel `categories` dan `subcategories` pada Supabase dan dibaca bers
 
 Ikuti langkah-langkah berikut secara berurutan. Estimasi waktu: **15–20 menit**.
 
-### Langkah 1 — Siapkan Database Supabase (Gratis)
+### Langkah 1 — Buat Proyek Database Gratis di Neon
 
-1. Buka [supabase.com](https://supabase.com), buat akun gratis, lalu klik **New Project**.
-2. Pilih region terdekat (misalnya **Singapore**), isi password database, dan tunggu proyek selesai dibuat.
-3. Di menu sebelah kiri, buka **SQL Editor** → klik **New query**.
-4. Salin seluruh isi file [`supabase/schema.sql`](./supabase/schema.sql), tempel ke editor, lalu klik **Run**.
-   - Langkah ini otomatis membuat seluruh tabel (`categories`, `subcategories`, `expenses`, `telegram_sessions`, `telegram_processed_updates`, `scheduled_job_runs`), trigger validasi, data awal kategori, serta mengaktifkan Row Level Security (RLS).
-5. Buka **Project Settings → API**, lalu catat dua nilai berikut:
-   - **Project URL** → untuk `SUPABASE_URL`
-   - **service_role** key (klik *Reveal*) → untuk `SUPABASE_SERVICE_ROLE_KEY`
-
-> **PENTING**: Jangan pernah membagikan `SUPABASE_SERVICE_ROLE_KEY` atau menaruhnya di file kode yang di-commit ke GitHub.
+1. Buka [neon.tech](https://neon.tech) dan buat akun gratis (bisa login menggunakan akun GitHub Anda).
+2. Klik **Create a project**.
+3. Isi nama proyek, misalnya `tracking-pengeluaran`.
+4. Pilih region terdekat dengan Indonesia, yaitu **Asia Pacific (Singapore)** (`aws-ap-southeast-1`).
+5. Biarkan versi PostgreSQL di pilihan default (PostgreSQL 16/17), lalu klik **Create project**.
 
 ---
 
-### Langkah 2 — Buat Telegram Bot & Ambil User ID Anda
+### Langkah 2 — Dapatkan Connection String (`DATABASE_URL`)
+
+1. Di halaman **Project Dashboard** Neon, klik tombol **Connect**.
+2. Pastikan opsi **Pooled connection** aktif (biasanya host-nya mengandung `-pooler`, cocok untuk serverless Vercel).
+3. Salin connection string yang bentuknya seperti:
+   ```text
+   postgresql://neondb_owner:PASSWORD_ANDA@ep-nama-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
+   ```
+4. Simpan sementara di password manager atau langsung siapkan untuk ditempel ke `.env.local` dan Vercel pada langkah berikutnya. **Jangan bagikan string ini ke siapa pun atau menempelkannya di chat/screenshot.**
+
+---
+
+### Langkah 3 — Jalankan Schema SQL di Neon
+
+1. Di menu sebelah kiri Neon Console, klik **SQL Editor**.
+2. Buka file [`db/schema.sql`](./db/schema.sql) dari repository ini, lalu salin seluruh isinya.
+3. Tempel ke Neon **SQL Editor**, lalu klik tombol **Run**.
+4. Pastikan eksekusi sukses tanpa error. Langkah ini otomatis membuat:
+   - 6 tabel (`categories`, `subcategories`, `expenses`, `telegram_sessions`, `telegram_processed_updates`, `scheduled_job_runs`),
+   - indeks performa & trigger validasi subkategori,
+   - data awal 3 kategori utama (**Primer**, **Sekunder**, **Tersier**) dan 9 subkategori persis sesuai spesifikasi.
+
+> Anda boleh menjalankan ulang `db/schema.sql` kapan saja karena file ini bersifat idempoten (aman dan tidak menghapus transaksi yang sudah ada).
+
+---
+
+### Langkah 4 — Buat Telegram Bot & Ambil User ID Anda
 
 1. Buka Telegram, cari **`@BotFather`**, lalu kirim `/newbot`.
 2. Ikuti petunjuk untuk memberi nama bot dan username bot (harus diakhiri `bot`).
-3. Simpan **HTTP API Token** yang diberikan `@BotFather` → untuk `TELEGRAM_BOT_TOKEN`.
+3. Simpan **HTTP API Token** → untuk `TELEGRAM_BOT_TOKEN`.
 4. Cari **`@userinfobot`** di Telegram, tekan **Start**, lalu catat angka **`Id`** milik akun Anda → untuk `TELEGRAM_ALLOWED_USER_ID`.
-   - Bot hanya akan melayani angka User ID ini. Orang lain yang menemukan bot Anda tidak bisa melihat atau mencatat data apa pun.
 
 ---
 
-### Langkah 3 — Buat Nilai Rahasia (Secret Keys)
+### Langkah 5 — Buat Nilai Rahasia (Secret Keys) & Isi `.env.local` serta Vercel
 
-Anda membutuhkan 3 teks acak yang kuat untuk:
-- `SESSION_SECRET` (minimal 32 karakter)
-- `TELEGRAM_WEBHOOK_SECRET` (huruf, angka, `-`, atau `_`, minimal 24 karakter)
-- `CRON_SECRET` (minimal 24 karakter)
-
-Cara termudah membuatnya lewat terminal (Node.js):
+Buat 3 teks acak yang kuat untuk `SESSION_SECRET`, `TELEGRAM_WEBHOOK_SECRET`, dan `CRON_SECRET`. Jalankan perintah berikut 3 kali di terminal:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Jalankan perintah tersebut 3 kali untuk mendapatkan 3 nilai acak yang berbeda.
-
----
-
-### Langkah 4 — Menjalankan di Komputer Lokal (Opsional untuk Uji Coba)
-
+#### A. Menjalankan di Komputer Lokal (`.env.local`)
 1. Instal dependensi:
    ```bash
    npm install
    ```
 2. Salin `.env.example` menjadi `.env.local`:
-   ```bash
-   # PowerShell (Windows)
+   ```powershell
    Copy-Item .env.example .env.local
    ```
-3. Buka `.env.local` dan isi seluruh nilai variabel (gunakan `APP_BASE_URL=http://localhost:3000` untuk lokal).
+3. Buka `.env.local` (file ini otomatis diabaikan oleh `.gitignore`) dan isi seluruh variabel:
+   - `APP_BASE_URL=http://localhost:3000`
+   - `DATABASE_URL=<tempel Pooled Connection String dari Neon>`
+   - `DASHBOARD_PASSWORD=<password login dashboard pilihan Anda>`
+   - `SESSION_SECRET=<hasil random 1>`
+   - `TELEGRAM_BOT_TOKEN=<token dari @BotFather>`
+   - `TELEGRAM_WEBHOOK_SECRET=<hasil random 2>`
+   - `TELEGRAM_ALLOWED_USER_ID=<angka ID dari @userinfobot>`
+   - `CRON_SECRET=<hasil random 3>`
 4. Jalankan server lokal:
    ```bash
    npm run dev
    ```
-5. Buka `http://localhost:3000` di browser dan login menggunakan `DASHBOARD_PASSWORD` yang Anda atur.
+5. Buka `http://localhost:3000` di browser dan login menggunakan `DASHBOARD_PASSWORD`.
+
+#### B. Deploy ke Vercel
+1. Push perubahan terbaru ke repository GitHub Anda (`https://github.com/salmankecedarilahir/tracking-pengeluaran`).
+2. Buka [vercel.com](https://vercel.com) → proyek `tracking-pengeluaran` (atau **Add New… → Project** jika baru pertama kali).
+3. Buka menu **Settings → Environment Variables**:
+   - **Hapus** variabel lama `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` jika sebelumnya pernah ditambahkan.
+   - **Tambahkan / pastikan terisi** seluruh 8 variabel berikut untuk **Production** (dan Preview jika perlu):
+     - `APP_BASE_URL` (contoh: `https://tracking-pengeluaran-xxxx.vercel.app`, tanpa `/` di belakang)
+     - `DATABASE_URL` (Pooled Connection String dari Neon)
+     - `DASHBOARD_PASSWORD`
+     - `SESSION_SECRET`
+     - `TELEGRAM_BOT_TOKEN`
+     - `TELEGRAM_WEBHOOK_SECRET`
+     - `TELEGRAM_ALLOWED_USER_ID`
+     - `CRON_SECRET`
+4. Klik **Deploy** (atau **Redeploy** agar environment variable baru aktif).
 
 ---
 
-### Langkah 5 — Deploy ke Vercel (Gratis)
+### Langkah 6 — Hubungkan Telegram Bot & Webhook
 
-1. Push repository ini ke GitHub Anda (`https://github.com/salmankecedarilahir/tracking-pengeluaran`).
-2. Buka [vercel.com](https://vercel.com), login dengan GitHub, klik **Add New… → Project**, lalu pilih repository `tracking-pengeluaran`.
-3. Sebelum klik **Deploy**, buka bagian **Environment Variables** dan masukkan seluruh variabel berikut (sesuai `.env.example`):
-   - `APP_BASE_URL` — isi sementara setelah deploy pertama selesai (contoh: `https://tracking-pengeluaran-xxxx.vercel.app`)
-   - `SUPABASE_URL`
-   - `SUPABASE_SERVICE_ROLE_KEY`
-   - `DASHBOARD_PASSWORD`
-   - `SESSION_SECRET`
-   - `TELEGRAM_BOT_TOKEN`
-   - `TELEGRAM_WEBHOOK_SECRET`
-   - `TELEGRAM_ALLOWED_USER_ID`
-   - `CRON_SECRET`
-4. Klik **Deploy**.
-5. Setelah mendapatkan URL HTTPS dari Vercel (misalnya `https://tracking-pengeluaran.vercel.app`), pastikan variabel `APP_BASE_URL` di Vercel Settings diisi URL tersebut (tanpa garis miring `/` di belakang), lalu lakukan **Redeploy** satu kali jika baru ditambahkan.
-
----
-
-### Langkah 6 — Daftarkan Webhook Telegram
-
-Telegram mengharuskan URL webhook berupa **HTTPS** (URL Vercel Anda).
+Telegram mewajibkan URL webhook berupa **HTTPS** (URL Vercel Anda).
 
 #### Cara 1 — Otomatis dengan Script Bawaan (Paling Mudah)
-Pastikan `.env.local` Anda sudah berisi `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, dan `APP_BASE_URL` yang mengarah ke URL Vercel (`https://...`), lalu jalankan:
+Pastikan `.env.local` Anda sudah berisi `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, dan `APP_BASE_URL` yang mengarah ke URL HTTPS Vercel Anda, lalu jalankan:
 
 ```bash
 npm run telegram:setup
 ```
 
-Script ini otomatis:
-1. Mendaftarkan webhook ke `https://<domain-vercel>/api/telegram/webhook` lengkap dengan `secret_token`.
-2. Mendaftarkan menu perintah (`/start`, `/input`, `/hari`, `/kemarin`, `/bulan`, `/batal`, `/bantuan`) di aplikasi Telegram.
+Script ini otomatis mendaftarkan webhook beserta `secret_token` dan mengatur menu perintah bot di Telegram.
 
 #### Cara 2 — Manual lewat PowerShell (Windows)
-Ganti placeholder di bawah dengan nilai Anda:
-
 ```powershell
 $BOT_TOKEN = "ISI_TELEGRAM_BOT_TOKEN"
 $WEBHOOK_URL = "https://DOMAIN-VERCEL-ANDA.vercel.app/api/telegram/webhook"
@@ -199,23 +224,21 @@ Invoke-RestMethod -Method Post `
   } | ConvertTo-Json)
 ```
 
-Setelah berhasil, buka bot Anda di Telegram dan tekan **Start** (`/start`) untuk mencoba mencatat pengeluaran pertama!
-
 ---
 
 ### Langkah 7 — Atur Pesan Otomatis di `cron-job.org` (Gratis)
 
-Anda **hanya perlu membuat 2 cron job** di [cron-job.org](https://cron-job.org) (karena endpoint `23.59 WIB` otomatis mengirim rangkuman bulanan pada tanggal terakhir setiap bulan):
+Buat **2 cron job** di [cron-job.org](https://cron-job.org):
 
-#### Cron Job 1 — Pesan Pagi (08.00 WIB)
+#### Cron Job 1 — Pengingat Pagi (08.00 WIB)
 - **Title**: `Pengingat Pagi Pengeluaran`
 - **URL**: `https://DOMAIN-VERCEL-ANDA.vercel.app/api/cron/morning`
 - **Execution schedule**: Every day at **08:00**
 - **Timezone**: **`Asia/Jakarta`**
 - **Request method**: `POST` (atau `GET`)
-- **Advanced → Headers** (tambahkan 1 header):
+- **Advanced → Headers**:
   - Key: `X-Cron-Secret`
-  - Value: `<isi sama persis dengan CRON_SECRET di Vercel>`
+  - Value: `<sama persis dengan CRON_SECRET di Vercel>`
 
 #### Cron Job 2 — Rangkuman Harian & Akhir Bulan (23.59 WIB)
 - **Title**: `Rangkuman Harian & Bulanan Pengeluaran`
@@ -223,17 +246,54 @@ Anda **hanya perlu membuat 2 cron job** di [cron-job.org](https://cron-job.org) 
 - **Execution schedule**: Every day at **23:59**
 - **Timezone**: **`Asia/Jakarta`**
 - **Request method**: `POST` (atau `GET`)
-- **Advanced → Headers** (tambahkan 1 header):
+- **Advanced → Headers**:
   - Key: `X-Cron-Secret`
-  - Value: `<isi sama persis dengan CRON_SECRET di Vercel>`
+  - Value: `<sama persis dengan CRON_SECRET di Vercel>`
 
-> **Tips Uji Coba Cron**: Anda bisa menekan tombol **Test run** di `cron-job.org`. Jika ingin mengirim ulang di hari yang sama khusus saat testing, tambahkan `?force=true` sementara pada URL test (jangan pakai `?force=true` di jadwal rutin agar idempotensi tetap mencegah pesan ganda).
+---
+
+### Langkah 8 — Uji Transaksi dari Telegram & Dashboard
+
+Setelah semua langkah di atas selesai, lakukan pengujian dua arah berikut untuk memastikan website dan bot sudah terhubung ke database Neon yang sama:
+
+1. **Uji dari Telegram → Dashboard**:
+   - Buka bot Anda di Telegram, tekan `/start`, lalu tekan **➕ Input Pengeluaran**.
+   - Pilih **Primer → Makanan**, ketik `25.000`.
+   - Pastikan bot membalas `✅ Pengeluaran berhasil dicatat!`.
+   - Buka website dashboard Vercel Anda, login, lalu muat ulang halaman → transaksi `Makanan Rp25.000` dengan lencana **Telegram** harus langsung muncul.
+2. **Uji dari Dashboard → Telegram**:
+   - Di dashboard web, klik **+ Catat Pengeluaran**, tambahkan transaksi uji coba (atau edit/hapus transaksi tadi).
+   - Kembali ke Telegram dan ketik `/hari` → total dan rincian harus langsung mengikuti perubahan terbaru dari dashboard.
+3. **Uji Pesan Terjadwal (opsional)**:
+   - Di `cron-job.org`, jalankan **Test run** pada job pagi/harian. Jika ingin menguji ulang di hari yang sama, Anda bisa menambahkan `?force=true` sementara pada URL test (jangan pakai `?force=true` untuk jadwal rutin).
+
+---
+
+## Opsi Migrasi Data Lama dari Supabase (Jika Ada)
+
+- **Jika Supabase sebelumnya belum pernah diisi data transaksi**:
+  Anda **tidak perlu melakukan migrasi data apa pun**. Cukup jalankan `db/schema.sql` di Neon Console SQL Editor dan langsung pakai aplikasi.
+- **Jika ternyata sudah ada data transaksi di Supabase yang ingin dipindahkan**:
+  Aplikasi ini **tidak** menyentuh atau menghapus data lama di Supabase. Anda dapat memindahkan data lama secara aman (read-only dari Supabase) dengan salah satu cara berikut setelah menjalankan `db/schema.sql` di Neon:
+  1. **Cara termudah (Export/Import CSV via Table Editor)**:
+     - Di Supabase Dashboard → **Table Editor** → pilih tabel `expenses` → klik **Export to CSV**.
+     - Pastikan tabel `categories` dan `subcategories` di Neon sudah dibuat oleh `db/schema.sql` (dan tambahkan subkategori kustom dulu jika dulu pernah membuat tambahan).
+     - Impor file CSV tersebut ke tabel `public.expenses` di Neon (lewat `psql` dengan perintah `\copy public.expenses FROM 'expenses.csv' WITH (FORMAT csv, HEADER true);`).
+  2. **Cara via `pg_dump` (jika sudah terpasang PostgreSQL CLI)**:
+     - Ekspor data saja dari Supabase (tanpa menghapus data lama):
+       ```bash
+       pg_dump --data-only --table=public.expenses "SUPABASE_DIRECT_DB_URL" > expenses_backup.sql
+       ```
+     - Impor ke Neon:
+       ```bash
+       psql "NEON_DATABASE_URL" < expenses_backup.sql
+       ```
 
 ---
 
 ## Cara Menambah atau Mengubah Kategori di Masa Mendatang
 
-Karena website dan Telegram bot sama-sama membaca tabel `categories` dan `subcategories` dari Supabase, Anda cukup menjalankan SQL sederhana di **Supabase SQL Editor** tanpa perlu mengubah kode:
+Karena website dan Telegram bot sama-sama membaca tabel `categories` dan `subcategories` dari Neon PostgreSQL, jalankan SQL sederhana di **Neon Console → SQL Editor**:
 
 ```sql
 -- Contoh menambah subkategori baru ke kategori Sekunder
@@ -248,17 +308,6 @@ UPDATE public.subcategories
 SET is_active = FALSE
 WHERE id = 'tersier_rokok';
 ```
-
----
-
-## Ringkasan Keamanan
-
-- Tidak ada token, password, atau service role key yang disimpan di repository.
-- Seluruh tabel Supabase dilindungi **Row Level Security (RLS)** tanpa policy publik.
-- Kredensial Supabase hanya digunakan di sisi server Next.js.
-- Dashboard web dilindungi `src/proxy.ts` + cookie `HttpOnly` bertanda tangan HMAC-SHA256 (`SameSite=Lax`, `Secure` di production) + pembatasan percobaan gagal login.
-- Webhook Telegram memvalidasi `X-Telegram-Bot-Api-Secret-Token` secara constant-time dan membatasi akses hanya ke `TELEGRAM_ALLOWED_USER_ID`.
-- Endpoint cron memvalidasi header `X-Cron-Secret` / `Authorization: Bearer <CRON_SECRET>` secara constant-time dan dilindungi tabel idempotensi `scheduled_job_runs`.
 
 ---
 

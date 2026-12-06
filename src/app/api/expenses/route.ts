@@ -14,7 +14,7 @@ import {
   createExpenseRecord,
   fetchCategoryCatalog,
   fetchExpensesInRange,
-} from "@/lib/supabase";
+} from "@/lib/db";
 
 const MAX_NOTE_LENGTH = 200;
 

@@ -7,7 +7,7 @@ import type {
 /**
  * Definisi kategori & subkategori bawaan.
  * Sumber data utama saat runtime tetap tabel `categories` dan `subcategories`
- * di Supabase agar penambahan/perubahan kategori di database langsung berlaku
+ * di database Neon PostgreSQL agar penambahan/perubahan kategori langsung berlaku
  * di website maupun bot Telegram.
  *
  * Catatan penting:

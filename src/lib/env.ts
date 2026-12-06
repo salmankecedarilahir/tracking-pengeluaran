@@ -13,11 +13,18 @@ function requireEnv(name: string): string {
   return value;
 }
 
-export function getSupabaseEnv(): { url: string; serviceRoleKey: string } {
-  return {
-    url: requireEnv("SUPABASE_URL"),
-    serviceRoleKey: requireEnv("SUPABASE_SERVICE_ROLE_KEY"),
-  };
+/**
+ * Mengambil connection string Neon PostgreSQL dari `DATABASE_URL`.
+ * Nilai connection string tidak pernah dicetak ke log atau error message.
+ */
+export function getDatabaseUrl(): string {
+  const url = requireEnv("DATABASE_URL");
+  if (!url.startsWith("postgres://") && !url.startsWith("postgresql://")) {
+    throw new Error(
+      'Format environment variable "DATABASE_URL" tidak valid. Pastikan menggunakan connection string PostgreSQL dari Neon (diawali postgresql://).'
+    );
+  }
+  return url;
 }
 
 export function getAuthEnv(): {

@@ -6,7 +6,7 @@ import {
   deleteScheduledJobRun,
   hasScheduledJobRun,
   recordScheduledJobRun,
-} from "@/lib/supabase";
+} from "@/lib/db";
 import { sendTelegramMessage } from "@/lib/telegram/client";
 import {
   buildMorningInlineKeyboard,

@@ -10,7 +10,7 @@ const mockReleaseUpdate = vi.fn();
 const mockFetchCatalog = vi.fn();
 const mockGetSession = vi.fn();
 const mockUpsertSession = vi.fn();
-const mockCreateExpense = vi.fn();
+const mockSaveTelegramExpense = vi.fn();
 const mockFetchExpensesInRange = vi.fn();
 
 vi.mock("@/lib/telegram/client", () => ({
@@ -19,14 +19,15 @@ vi.mock("@/lib/telegram/client", () => ({
     mockAnswerCallback(...args),
 }));
 
-vi.mock("@/lib/supabase", () => ({
+vi.mock("@/lib/db", () => ({
   claimTelegramUpdate: (...args: unknown[]) => mockClaimUpdate(...args),
   completeTelegramUpdate: (...args: unknown[]) => mockCompleteUpdate(...args),
   releaseTelegramUpdate: (...args: unknown[]) => mockReleaseUpdate(...args),
   fetchCategoryCatalog: (...args: unknown[]) => mockFetchCatalog(...args),
   getTelegramSession: (...args: unknown[]) => mockGetSession(...args),
   upsertTelegramSession: (...args: unknown[]) => mockUpsertSession(...args),
-  createExpenseRecord: (...args: unknown[]) => mockCreateExpense(...args),
+  saveTelegramExpenseAndResetSession: (...args: unknown[]) =>
+    mockSaveTelegramExpense(...args),
   fetchExpensesInRange: (...args: unknown[]) =>
     mockFetchExpensesInRange(...args),
 }));
@@ -99,7 +100,7 @@ describe("handleTelegramUpdate (keamanan, alur input, idempotensi, error handlin
 
     const result = await handleTelegramUpdate(update);
     expect(result.status).toBe("duplicate_ignored");
-    expect(mockCreateExpense).not.toHaveBeenCalled();
+    expect(mockSaveTelegramExpense).not.toHaveBeenCalled();
     expect(mockSendMessage).not.toHaveBeenCalled();
   });
 
@@ -126,7 +127,7 @@ describe("handleTelegramUpdate (keamanan, alur input, idempotensi, error handlin
 
     const result = await handleTelegramUpdate(update);
     expect(result.status).toBe("ok");
-    expect(mockCreateExpense).not.toHaveBeenCalled();
+    expect(mockSaveTelegramExpense).not.toHaveBeenCalled();
     expect(mockUpsertSession).not.toHaveBeenCalled(); // Tetap awaiting_amount
     expect(mockSendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -135,7 +136,7 @@ describe("handleTelegramUpdate (keamanan, alur input, idempotensi, error handlin
     );
   });
 
-  it("menyimpan transaksi dan mengirim konfirmasi lengkap saat nominal valid", async () => {
+  it("menyimpan transaksi secara atomik dan mengirim konfirmasi lengkap saat nominal valid", async () => {
     mockGetSession.mockResolvedValueOnce({
       telegram_user_id: 999001,
       chat_id: 999001,
@@ -144,7 +145,7 @@ describe("handleTelegramUpdate (keamanan, alur input, idempotensi, error handlin
       selected_subcategory_id: "primer_makanan",
       updated_at: new Date().toISOString(),
     });
-    mockCreateExpense.mockResolvedValueOnce({
+    mockSaveTelegramExpense.mockResolvedValueOnce({
       expense: {
         id: "exp-1",
         category_id: "primer",
@@ -172,17 +173,16 @@ describe("handleTelegramUpdate (keamanan, alur input, idempotensi, error handlin
 
     const result = await handleTelegramUpdate(update);
     expect(result.status).toBe("ok");
-    expect(mockCreateExpense).toHaveBeenCalledWith(
+    expect(mockSaveTelegramExpense).toHaveBeenCalledWith(
       expect.objectContaining({
+        telegramUserId: 999001,
+        chatId: 999001,
         category_id: "primer",
         subcategory_id: "primer_makanan",
         amount: 25000,
-        source: "telegram",
         telegram_update_id: 1004,
+        telegram_message_id: 4,
       })
-    );
-    expect(mockUpsertSession).toHaveBeenCalledWith(
-      expect.objectContaining({ step: "idle" })
     );
     expect(mockSendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -200,7 +200,9 @@ describe("handleTelegramUpdate (keamanan, alur input, idempotensi, error handlin
       selected_subcategory_id: "primer_makanan",
       updated_at: new Date().toISOString(),
     });
-    mockCreateExpense.mockRejectedValueOnce(new Error("Supabase timeout"));
+    mockSaveTelegramExpense.mockRejectedValueOnce(
+      new Error("Neon connection timeout")
+    );
 
     const update: TelegramUpdate = {
       update_id: 1005,

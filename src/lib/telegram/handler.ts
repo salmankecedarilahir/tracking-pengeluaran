@@ -15,13 +15,13 @@ import { buildDailySeries, buildExpenseSummary } from "@/lib/summary";
 import {
   claimTelegramUpdate,
   completeTelegramUpdate,
-  createExpenseRecord,
   fetchCategoryCatalog,
   fetchExpensesInRange,
   getTelegramSession,
   releaseTelegramUpdate,
+  saveTelegramExpenseAndResetSession,
   upsertTelegramSession,
-} from "@/lib/supabase";
+} from "@/lib/db";
 import {
   answerTelegramCallbackQuery,
   sendTelegramMessage,
@@ -435,22 +435,15 @@ async function handleAuthorizedUpdate(
     }
 
     const now = new Date();
-    const { expense, duplicate } = await createExpenseRecord({
+    const { expense, duplicate } = await saveTelegramExpenseAndResetSession({
+      telegramUserId: userId,
+      chatId,
       category_id: category.id,
       subcategory_id: subcategory.id,
       amount: parsed.amount,
-      source: "telegram",
       occurred_at: now.toISOString(),
       telegram_update_id: update.update_id,
       telegram_message_id: message.message_id,
-    });
-
-    await upsertTelegramSession({
-      telegramUserId: userId,
-      chatId,
-      step: "idle",
-      selectedCategoryId: null,
-      selectedSubcategoryId: null,
     });
 
     if (!duplicate) {

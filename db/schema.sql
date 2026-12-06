@@ -1,12 +1,18 @@
 -- ============================================================================
--- SKEMA DATABASE SUPABASE — TRACKING PENGELUARAN PRIBADI
+-- SKEMA DATABASE NEON POSTGRESQL — TRACKING PENGELUARAN PRIBADI
 -- ============================================================================
--- Jalankan seluruh isi file ini satu kali di Supabase Dashboard > SQL Editor.
+-- Jalankan seluruh isi file ini satu kali di Neon Console > SQL Editor
+-- (atau melalui psql dengan DATABASE_URL Anda).
 -- File ini bersifat idempoten (aman dijalankan ulang tanpa merusak data).
+--
+-- Catatan kompatibilitas Neon PostgreSQL:
+-- - Neon menggunakan PostgreSQL 16/17 yang sudah memiliki `gen_random_uuid()`
+--   secara bawaan tanpa perlu memasang ekstensi tambahan.
+-- - Tidak menggunakan fitur khusus Supabase (PostgREST / anon / service_role /
+--   RLS berbasis JWT Supabase). Seluruh akses database dilakukan langsung dari
+--   server Next.js memakai `DATABASE_URL` yang dilindungi autentikasi server
+--   (cookie sesi HttpOnly, secret token webhook Telegram, dan CRON_SECRET).
 -- ============================================================================
-
--- Ekstensi UUID (biasanya sudah aktif di Supabase)
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- ----------------------------------------------------------------------------
 -- 1. TABEL KATEGORI UTAMA
@@ -171,35 +177,21 @@ ON CONFLICT (id) DO UPDATE SET
 INSERT INTO public.subcategories (id, category_id, name, sort_order, is_active)
 VALUES
   -- A. PRIMER
-  ('primer_makanan',                  'primer',   'Makanan',                                1, TRUE),
-  ('primer_minuman',                  'primer',   'Minuman',                                2, TRUE),
-  ('primer_kebutuhan_rumah',          'primer',   'Kebutuhan rumah',                        3, TRUE),
+  ('primer_makanan',                   'primer',   'Makanan',                                1, TRUE),
+  ('primer_minuman',                   'primer',   'Minuman',                                2, TRUE),
+  ('primer_kebutuhan_rumah',           'primer',   'Kebutuhan rumah',                        3, TRUE),
 
   -- B. SEKUNDER
-  ('sekunder_nongkrong',              'sekunder', 'Nongkrong',                              1, TRUE),
-  ('sekunder_jalan_sama_pacar',       'sekunder', 'Jalan sama pacar',                       2, TRUE),
-  ('sekunder_keluar_sama_keluarga',   'sekunder', 'Keluar sama keluarga',                   3, TRUE),
+  ('sekunder_nongkrong',               'sekunder', 'Nongkrong',                              1, TRUE),
+  ('sekunder_jalan_sama_pacar',        'sekunder', 'Jalan sama pacar',                       2, TRUE),
+  ('sekunder_keluar_sama_keluarga',    'sekunder', 'Keluar sama keluarga',                   3, TRUE),
 
   -- C. TERSIER
-  ('tersier_rokok',                   'tersier',  'Rokok',                                  1, TRUE),
-  ('tersier_nongkrong_sama_teman',    'tersier',  'Nongkrong sama teman',                   2, TRUE),
-  ('tersier_belanja_kebutuhan_sendiri','tersier', 'Belanja kebutuhan sendiri (non-primer)', 3, TRUE)
+  ('tersier_rokok',                    'tersier',  'Rokok',                                  1, TRUE),
+  ('tersier_nongkrong_sama_teman',     'tersier',  'Nongkrong sama teman',                   2, TRUE),
+  ('tersier_belanja_kebutuhan_sendiri','tersier',  'Belanja kebutuhan sendiri (non-primer)', 3, TRUE)
 ON CONFLICT (id) DO UPDATE SET
   category_id = EXCLUDED.category_id,
   name        = EXCLUDED.name,
   sort_order  = EXCLUDED.sort_order,
   is_active   = EXCLUDED.is_active;
-
--- ----------------------------------------------------------------------------
--- 8. KEAMANAN: ROW LEVEL SECURITY (RLS)
---    Seluruh tabel diaktifkan RLS tanpa policy untuk role anon/authenticated.
---    Artinya publik TIDAK BISA membaca/menulis data lewat API Supabase secara
---    langsung. Hanya backend server Next.js (menggunakan service_role key)
---    yang dapat mengakses database.
--- ----------------------------------------------------------------------------
-ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.subcategories ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.telegram_sessions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.telegram_processed_updates ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.scheduled_job_runs ENABLE ROW LEVEL SECURITY;
